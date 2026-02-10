@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>간단한 TODO</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      max-width: 420px;
+      margin: 40px auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    h1 { font-size: 1.4rem; color: #333; margin-bottom: 20px; }
+    .login-box {
+      background: #fff;
+      padding: 20px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    .login-box input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .login-box button {
+      width: 100%;
+      margin-top: 10px;
+      padding: 10px;
+      background: #333;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .login-box button:hover { background: #555; }
+    .todo-box { display: none; }
+    .todo-box.show { display: block; }
+    .user-info {
+      font-size: 13px;
+      color: #666;
+      margin-bottom: 12px;
+    }
+    .user-info button {
+      margin-left: 8px;
+      padding: 4px 10px;
+      font-size: 12px;
+      background: #eee;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .add-form {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .add-form input {
+      flex: 1;
+      padding: 10px 12px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .add-form button {
+      padding: 10px 16px;
+      background: #333;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .add-form button:hover { background: #555; }
+    ul {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      background: #fff;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+    }
+    li.done .text { text-decoration: line-through; color: #999; }
+    li input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      cursor: pointer;
+    }
+    li .text { flex: 1; font-size: 14px; }
+    li .delete {
+      padding: 6px 10px;
+      background: #eee;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      color: #666;
+    }
+    li .delete:hover { background: #ffebee; color: #c62828; }
+  </style>
+</head>
+<body>
+  <h1>간단한 TODO</h1>
+
+  <div class="login-box" id="loginBox">
+    <input type="text" id="userName" placeholder="사용자 이름 입력" maxlength="20" />
+    <button type="button" id="loginBtn">시작하기</button>
+  </div>
+
+  <div class="todo-box" id="todoBox">
+    <div class="user-info">
+      <span id="currentUser"></span>
+      <button type="button" id="logoutBtn">다른 사용자</button>
+    </div>
+    <form class="add-form" id="addForm">
+      <input type="text" id="newTodo" placeholder="할 일 입력" maxlength="100" />
+      <button type="submit">추가</button>
+    </form>
+    <ul id="todoList"></ul>
+  </div>
+
+  <script>
+    const STORAGE_PREFIX = 'todo_';
+    let currentUser = '';
+
+    const loginBox = document.getElementById('loginBox');
+    const todoBox = document.getElementById('todoBox');
+    const userNameInput = document.getElementById('userName');
+    const loginBtn = document.getElementById('loginBtn');
+    const currentUserSpan = document.getElementById('currentUser');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const addForm = document.getElementById('addForm');
+    const newTodoInput = document.getElementById('newTodo');
+    const todoList = document.getElementById('todoList');
+
+    function getStorageKey() {
+      return STORAGE_PREFIX + currentUser;
+    }
+
+    function loadTodos() {
+      const raw = localStorage.getItem(getStorageKey());
+      return raw ? JSON.parse(raw) : [];
+    }
+
+    function saveTodos(todos) {
+      localStorage.setItem(getStorageKey(), JSON.stringify(todos));
+    }
+
+    function showScreen() {
+      if (currentUser) {
+        loginBox.style.display = 'none';
+        todoBox.classList.add('show');
+        currentUserSpan.textContent = currentUser + '님';
+        renderTodos();
+      } else {
+        loginBox.style.display = 'block';
+        todoBox.classList.remove('show');
+      }
+    }
+
+    function renderTodos() {
+      const todos = loadTodos();
+      todoList.innerHTML = todos.map(function (item, index) {
+        const doneClass = item.done ? ' done' : '';
+        return '<li class="' + doneClass + '" data-idx="' + index + '">' +
+          '<input type="checkbox" ' + (item.done ? 'checked' : '') + ' />' +
+          '<span class="text">' + escapeHtml(item.text) + '</span>' +
+          '<button type="button" class="delete">삭제</button></li>';
+      }).join('');
+
+      todoList.querySelectorAll('li').forEach(function (li) {
+        const idx = parseInt(li.dataset.idx, 10);
+        li.querySelector('input[type="checkbox"]').addEventListener('change', function () {
+          toggleTodo(idx);
+        });
+        li.querySelector('.delete').addEventListener('click', function () {
+          deleteTodo(idx);
+        });
+      });
+    }
+
+    function escapeHtml(s) {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
+    function toggleTodo(idx) {
+      const todos = loadTodos();
+      if (todos[idx]) {
+        todos[idx].done = !todos[idx].done;
+        saveTodos(todos);
+        renderTodos();
+      }
+    }
+
+    function deleteTodo(idx) {
+      const todos = loadTodos();
+      todos.splice(idx, 1);
+      saveTodos(todos);
+      renderTodos();
+    }
+
+    loginBtn.addEventListener('click', function () {
+      const name = userNameInput.value.trim();
+      if (!name) {
+        alert('이름을 입력해 주세요.');
+        return;
+      }
+      currentUser = name;
+      showScreen();
+      newTodoInput.focus();
+    });
+
+    userNameInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') loginBtn.click();
+    });
+
+    logoutBtn.addEventListener('click', function () {
+      currentUser = '';
+      userNameInput.value = '';
+      showScreen();
+    });
+
+    addForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      const text = newTodoInput.value.trim();
+      if (!text) return;
+      const todos = loadTodos();
+      todos.push({ text: text, done: false });
+      saveTodos(todos);
+      newTodoInput.value = '';
+      renderTodos();
+    });
+
+    currentUser = localStorage.getItem('todo_currentUser') || '';
+    if (currentUser) {
+      userNameInput.value = currentUser;
+      showScreen();
+    } else {
+      showScreen();
+    }
+
+    function saveCurrentUser() {
+      if (currentUser) localStorage.setItem('todo_currentUser', currentUser);
+      else localStorage.removeItem('todo_currentUser');
+    }
+    loginBtn.addEventListener('click', saveCurrentUser);
+    logoutBtn.addEventListener('click', saveCurrentUser);
+  </script>
+</body>
+</html>

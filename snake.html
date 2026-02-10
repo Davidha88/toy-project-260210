@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Snake Game</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+      color: #eee;
+      padding: 1rem;
+    }
+
+    h1 {
+      font-size: clamp(1.5rem, 4vw, 2.25rem);
+      margin-bottom: 0.75rem;
+      letter-spacing: 0.1em;
+      text-shadow: 0 0 20px rgba(0, 255, 136, 0.3);
+    }
+
+    .score-panel {
+      display: flex;
+      gap: 2rem;
+      margin-bottom: 1rem;
+      font-size: 1.1rem;
+    }
+
+    .score-panel span {
+      color: #00ff88;
+      font-weight: 700;
+    }
+
+    .game-container {
+      position: relative;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 0 40px rgba(0, 255, 136, 0.15), inset 0 0 0 2px rgba(255,255,255,0.05);
+    }
+
+    .game-board {
+      display: grid;
+      grid-template-columns: repeat(20, 1fr);
+      grid-template-rows: repeat(20, 1fr);
+      aspect-ratio: 1;
+      width: min(90vw, 400px);
+      height: auto;
+      background: rgba(0, 20, 40, 0.9);
+      gap: 1px;
+      padding: 2px;
+    }
+
+    .cell {
+      aspect-ratio: 1;
+      background: rgba(30, 60, 90, 0.6);
+      border-radius: 2px;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .cell.snake {
+      background: linear-gradient(135deg, #00c853, #00e676);
+      box-shadow: inset 0 0 8px rgba(255,255,255,0.2);
+    }
+
+    .cell.snake-head {
+      background: linear-gradient(135deg, #00e676, #69f0ae);
+      box-shadow: 0 0 12px rgba(0, 230, 118, 0.6);
+      transform: scale(1.05);
+    }
+
+    .cell.food {
+      background: radial-gradient(circle, #ff5252, #d32f2f);
+      border-radius: 50%;
+      animation: pulse 0.6s ease-in-out infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { transform: scale(0.9); opacity: 0.95; }
+      to { transform: scale(1.1); opacity: 1; }
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.75);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+
+    .overlay.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .overlay h2 {
+      font-size: clamp(1.25rem, 3vw, 1.75rem);
+      margin-bottom: 0.5rem;
+      color: #00ff88;
+    }
+
+    .overlay p {
+      font-size: 0.95rem;
+      color: #aaa;
+      margin-bottom: 1rem;
+    }
+
+    .overlay .hint {
+      font-size: 0.8rem;
+      color: #666;
+    }
+
+    .controls-hint {
+      margin-top: 1rem;
+      font-size: 0.85rem;
+      color: #888;
+      text-align: center;
+    }
+
+    .controls-hint kbd {
+      display: inline-block;
+      padding: 0.2em 0.5em;
+      background: rgba(255,255,255,0.1);
+      border-radius: 4px;
+      margin: 0 0.1em;
+    }
+  </style>
+</head>
+<body>
+  <h1>🐍 Snake Game</h1>
+  <div class="score-panel">
+    <div>점수: <span id="score">0</span></div>
+    <div>최고 점수: <span id="highScore">0</span></div>
+  </div>
+  <div class="game-container">
+    <div class="game-board" id="gameBoard"></div>
+    <div class="overlay" id="startOverlay">
+      <h2>스네이크</h2>
+      <p>방향키로 이동 · 먹이를 먹어 성장하세요</p>
+      <p class="hint">아무 키나 누르면 시작</p>
+    </div>
+    <div class="overlay" id="pauseOverlay">
+      <h2>일시정지</h2>
+      <p class="hint">스페이스바로 재개</p>
+    </div>
+    <div class="overlay" id="gameOverOverlay">
+      <h2>게임 오버</h2>
+      <p>점수: <span id="finalScore">0</span></p>
+      <p class="hint">R 키로 재시작</p>
+    </div>
+  </div>
+  <div class="controls-hint">
+    <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 이동
+    <kbd>Space</kbd> 일시정지
+    <kbd>R</kbd> 재시작
+  </div>
+
+  <script>
+    (function () {
+      const GRID_SIZE = 20;
+      const INITIAL_SPEED_MS = 150;
+      const MIN_SPEED_MS = 70;
+      const SPEED_INCREMENT = 8;
+      const SCORE_PER_FOOD = 10;
+      const POINTS_PER_LEVEL = 50;
+
+      const HIGH_SCORE_KEY = 'snakeHighScore';
+
+      let boardEl;
+      let cells = [];
+      let snake = [];
+      let food = { x: 0, y: 0 };
+      let direction = 'right';
+      let nextDirection = 'right';
+      let score = 0;
+      let highScore = 0;
+      let gameState = 'start'; // 'start' | 'playing' | 'paused' | 'gameOver'
+      let gameLoopId = null;
+      let speedMs = INITIAL_SPEED_MS;
+
+      const startOverlay = document.getElementById('startOverlay');
+      const pauseOverlay = document.getElementById('pauseOverlay');
+      const gameOverOverlay = document.getElementById('gameOverOverlay');
+      const scoreEl = document.getElementById('score');
+      const highScoreEl = document.getElementById('highScore');
+      const finalScoreEl = document.getElementById('finalScore');
+
+      function loadHighScore() {
+        try {
+          highScore = parseInt(localStorage.getItem(HIGH_SCORE_KEY), 10) || 0;
+          highScoreEl.textContent = highScore;
+        } catch (_) {
+          highScore = 0;
+        }
+      }
+
+      function saveHighScore() {
+        if (score > highScore) {
+          highScore = score;
+          highScoreEl.textContent = highScore;
+          try {
+            localStorage.setItem(HIGH_SCORE_KEY, String(highScore));
+          } catch (_) {}
+        }
+      }
+
+      function createBoard() {
+        boardEl = document.getElementById('gameBoard');
+        boardEl.innerHTML = '';
+        cells = [];
+        for (let y = 0; y < GRID_SIZE; y++) {
+          for (let x = 0; x < GRID_SIZE; x++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+            cell.dataset.x = x;
+            cell.dataset.y = y;
+            boardEl.appendChild(cell);
+            if (!cells[y]) cells[y] = [];
+            cells[y][x] = cell;
+          }
+        }
+      }
+
+      function getCell(x, y) {
+        if (y >= 0 && y < GRID_SIZE && x >= 0 && x < GRID_SIZE) {
+          return cells[y][x];
+        }
+        return null;
+      }
+
+      function initSnake() {
+        const cy = Math.floor(GRID_SIZE / 2);
+        const cx = Math.floor(GRID_SIZE / 2);
+        snake = [
+          { x: cx, y: cy },
+          { x: cx - 1, y: cy },
+          { x: cx - 2, y: cy },
+        ];
+        direction = 'right';
+        nextDirection = 'right';
+      }
+
+      function randomEmptyPosition() {
+        const empty = [];
+        for (let y = 0; y < GRID_SIZE; y++) {
+          for (let x = 0; x < GRID_SIZE; x++) {
+            if (!snake.some(s => s.x === x && s.y === y)) {
+              empty.push({ x, y });
+            }
+          }
+        }
+        if (empty.length === 0) return null;
+        return empty[Math.floor(Math.random() * empty.length)];
+      }
+
+      function placeFood() {
+        const pos = randomEmptyPosition();
+        if (pos) {
+          food.x = pos.x;
+          food.y = pos.y;
+          return true;
+        }
+        return false;
+      }
+
+      function render() {
+        for (let y = 0; y < GRID_SIZE; y++) {
+          for (let x = 0; x < GRID_SIZE; x++) {
+            const cell = getCell(x, y);
+            if (!cell) continue;
+            cell.classList.remove('snake', 'snake-head', 'food');
+            const isSnake = snake.some(s => s.x === x && s.y === y);
+            const isHead = snake.length && snake[0].x === x && snake[0].y === y;
+            const isFood = food.x === x && food.y === y;
+            if (isSnake) {
+              cell.classList.add('snake');
+              if (isHead) cell.classList.add('snake-head');
+            }
+            if (isFood) cell.classList.add('food');
+          }
+        }
+      }
+
+      function checkWallCollision(head) {
+        return head.x < 0 || head.x >= GRID_SIZE || head.y < 0 || head.y >= GRID_SIZE;
+      }
+
+      function checkSelfCollision(head) {
+        return snake.some((seg, i) => i > 0 && seg.x === head.x && seg.y === head.y);
+      }
+
+      function updateSpeed() {
+        const level = Math.floor(score / POINTS_PER_LEVEL);
+        speedMs = Math.max(MIN_SPEED_MS, INITIAL_SPEED_MS - level * SPEED_INCREMENT);
+      }
+
+      function tick() {
+        if (gameState !== 'playing') return;
+
+        direction = nextDirection;
+        const head = { ...snake[0] };
+        switch (direction) {
+          case 'up': head.y--; break;
+          case 'down': head.y++; break;
+          case 'left': head.x--; break;
+          case 'right': head.x++; break;
+        }
+
+        if (checkWallCollision(head) || checkSelfCollision(head)) {
+          gameOver();
+          return;
+        }
+
+        snake.unshift(head);
+
+        if (head.x === food.x && head.y === food.y) {
+          score += SCORE_PER_FOOD;
+          scoreEl.textContent = score;
+          saveHighScore();
+          updateSpeed();
+          if (!placeFood()) {
+            gameOver();
+            return;
+          }
+        } else {
+          snake.pop();
+        }
+
+        render();
+      }
+
+      function runGameLoop() {
+        if (gameLoopId) clearInterval(gameLoopId);
+        function loop() {
+          tick();
+          if (gameState === 'playing') {
+            gameLoopId = setTimeout(loop, speedMs);
+          }
+        }
+        loop();
+      }
+
+      function showOverlay(id) {
+        startOverlay.classList.remove('visible');
+        pauseOverlay.classList.remove('visible');
+        gameOverOverlay.classList.remove('visible');
+        const el = document.getElementById(id);
+        if (el) el.classList.add('visible');
+      }
+
+      function startGame() {
+        gameState = 'playing';
+        score = 0;
+        speedMs = INITIAL_SPEED_MS;
+        scoreEl.textContent = '0';
+        initSnake();
+        placeFood();
+        render();
+        showOverlay(''); // hide all
+        runGameLoop();
+      }
+
+      function pauseGame() {
+        if (gameState !== 'playing') return;
+        gameState = 'paused';
+        if (gameLoopId) clearTimeout(gameLoopId);
+        gameLoopId = null;
+        showOverlay('pauseOverlay');
+      }
+
+      function resumeGame() {
+        if (gameState !== 'paused') return;
+        gameState = 'playing';
+        showOverlay('');
+        runGameLoop();
+      }
+
+      function gameOver() {
+        gameState = 'gameOver';
+        if (gameLoopId) clearTimeout(gameLoopId);
+        gameLoopId = null;
+        saveHighScore();
+        finalScoreEl.textContent = score;
+        showOverlay('gameOverOverlay');
+      }
+
+      function restartGame() {
+        if (gameLoopId) clearTimeout(gameLoopId);
+        gameLoopId = null;
+        startGame();
+      }
+
+      document.addEventListener('keydown', function (e) {
+        if (gameState === 'start') {
+          e.preventDefault();
+          startGame();
+          return;
+        }
+
+        if (e.key === ' ' || e.code === 'Space') {
+          e.preventDefault();
+          if (gameState === 'playing') pauseGame();
+          else if (gameState === 'paused') resumeGame();
+          return;
+        }
+
+        if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          if (gameState === 'gameOver' || gameState === 'paused' || gameState === 'start') {
+            restartGame();
+          }
+          return;
+        }
+
+        if (gameState !== 'playing') return;
+
+        switch (e.key) {
+          case 'ArrowUp':
+            e.preventDefault();
+            if (direction !== 'down') nextDirection = 'up';
+            break;
+          case 'ArrowDown':
+            e.preventDefault();
+            if (direction !== 'up') nextDirection = 'down';
+            break;
+          case 'ArrowLeft':
+            e.preventDefault();
+            if (direction !== 'right') nextDirection = 'left';
+            break;
+          case 'ArrowRight':
+            e.preventDefault();
+            if (direction !== 'left') nextDirection = 'right';
+            break;
+        }
+      });
+
+      function init() {
+        loadHighScore();
+        createBoard();
+        initSnake();
+        placeFood();
+        render();
+        startOverlay.classList.add('visible');
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
